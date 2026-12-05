@@ -329,37 +329,23 @@ function finalizeYongshin(obj){
  const scores={목:0,화:0,토:0,금:0,수:0},reasons={목:[],화:[],토:[],금:[],수:[]};
  const add=(el,points,why)=>{if(scores[el]!==undefined){scores[el]+=points;reasons[el].push(why);}};
  const day=u.day,elForGod=god=>Object.keys(scores).find(e=>elementRelation(day,e)===tenGodGroup(god))||"";
- // 1) 격국: 월령 본기와 투출을 우선하되, 자동 성격 판정이 아닌 구조적 가점으로만 반영
  const main=u.pattern.main,patternElement=main?.god?elForGod(main.god):"";
  if(patternElement)add(patternElement,main.exposed?2.2:1.2,"월령 본기 십성의 구조적 우선성("+(main.exposed?"투출":"미투출")+")");
  if(u.pattern.breakFactors?.length&&patternElement)add(patternElement,-Math.min(1,u.pattern.breakFactors.length*.25),"격국 성립을 약화하는 단서");
- // 2) 억부: 신강·신약이 뚜렷할 때만 생극 방향을 가점
  if(u.ratio>=.58)for(const god of ["식상","재성","관성"])add(elForGod(god),2.0,"신강 경향을 설기·제어하는 억부 방향");
  else if(u.ratio<=.42)for(const god of ["인성","비겁"])add(elForGod(god),2.0,"신약 경향을 생조하는 억부 방향");
- // 3) 조후: 계절 병폐가 비교적 뚜렷할 때만 가점. 단순 계절만으로 용신을 고정하지 않음
  if(u.climate.temp<=-1.5||u.climate.moist>=1.0)add("화",2.4,"한습을 덜어내는 조후 필요");
  if(u.climate.temp>=1.5||u.climate.moist<=-1.0)add("수",2.4,"조열을 식히고 적시는 조후 필요");
- // 4) 통관: 실제 상극 양쪽이 함께 강하고 매개 오행이 있을 때 보조 가점
  for(const b of u.bridge)if(b.present)add(b.element,1.0,"실제 상극 구조의 통관 가능성");
- // 동점이면 월령 본기, 조후, 억부, 통관 순으로 검토 우선순위를 적용
  const order=["목","화","토","금","수"];
- const tiePriority=element=>{
-  const why=reasons[element];
-  if(why.some(x=>x.startsWith("월령 본기")))return 0;
-  if(why.some(x=>x.startsWith("한습")||x.startsWith("조열")))return 1;
-  if(why.some(x=>x.includes("억부")))return 2;
-  if(why.some(x=>x.includes("통관")))return 3;
-  return 4;
- };
- const ranked=order.map(element=>({element,score:+scores[element].toFixed(2),reasons:reasons[element]}))
-  .sort((a,b)=>b.score-a.score||tiePriority(a.element)-tiePriority(b.element)||order.indexOf(a.element)-order.indexOf(b.element));
- const best=ranked[0],second=ranked[1],margin=best.score-second.score;
- const hasEvidence=best.score>0;
+ const tiePriority=element=>{const why=reasons[element];if(why.some(x=>x.startsWith("월령 본기")))return 0;if(why.some(x=>x.startsWith("한습")||x.startsWith("조열")))return 1;if(why.some(x=>x.includes("억부")))return 2;if(why.some(x=>x.includes("통관")))return 3;return 4;};
+ const ranked=order.map(element=>({element,score:+scores[element].toFixed(2),reasons:reasons[element]})).sort((a,b)=>b.score-a.score||tiePriority(a.element)-tiePriority(b.element)||order.indexOf(a.element)-order.indexOf(b.element));
+ const best=ranked[0],second=ranked[1],margin=best.score-second.score,hasEvidence=best.score>0;
  const confidence=!hasEvidence?"자료 부족":best.score>=4&&margin>=1.5?"비교적 뚜렷":best.score>=2.2&&margin>=.6?"중간":"잠정";
- return {...u,finalYongshin:hasEvidence?best.element:"판정 보류",finalScore:best.score,confidence,ranked,reasons:best.reasons,
-  favorable:hasEvidence?[best.element,...ranked.slice(1).filter(x=>x.score>0&&x.score>=best.score-1.2).map(x=>x.element)]:[],
-  unfavorable:hasEvidence?ranked.filter(x=>x.score>0&&x.score<=best.score-2).map(x=>x.element):[],
-  finalNote:hasEvidence?"운결은 월령·격국 구조를 먼저 살피고, 억부와 조후를 교차 검토한 뒤 통관 가능성을 보조 반영합니다. 이는 전통 명리의 단일 합의나 학계의 객관적 정답이 아니며, 현재 강약·기후 수치는 근사 지표이므로 격국 성패와 합화·회국을 정밀하게 확정하지 못한 경우 잠정 판정으로 표시합니다.":"현재 구현된 격국·억부·조후·통관 기준에서 뚜렷한 점수 근거가 없어 용신 후보를 임의로 고르지 않고 판정을 보류합니다. 월령의 왕쇠, 통근, 투출, 합충 및 대운을 별도로 검토해야 합니다."};
+ const secondaryCandidates=hasEvidence?ranked.slice(1).filter(x=>x.score>0&&x.score>=best.score-1.2):[];
+ const evidenceKinds=element=>new Set(reasons[element].map(x=>x.includes("월령 본기")||x.includes("격국")?"격국·월령":x.includes("억부")?"억부":x.includes("조후")||x.includes("한습")||x.includes("조열")?"조후":"통관"));
+ return {...u,finalYongshin:hasEvidence?best.element:"판정 보류",finalScore:best.score,confidence,ranked,reasons:best.reasons,secondaryCandidates,elementEvidence:order.map(element=>({element,score:+scores[element].toFixed(2),reasons:reasons[element],evidenceCount:evidenceKinds(element).size})),favorable:[],unfavorable:[],classification:{heesin:"판정 보류",gishin:"판정 보류"},
+  finalNote:hasEvidence?"대표 용신은 격국·월령, 억부, 조후, 통관의 참고 점수를 종합한 잠정 후보입니다. 희신과 기신은 대표 용신과의 생극 관계만으로 자동 결정하지 않습니다. 각 오행의 실제 작용, 통근·투출, 합충·회국, 격국의 성패와 운에서의 변화까지 별도로 확인해야 하므로 현재 버전에서는 희신·기신을 확정하지 않습니다.":"현재 구현된 참고 지표에서 뚜렷한 대표 용신 후보를 고르기 어려워 판정을 보류합니다. 희신·기신 역시 용신 확정과 원국의 실제 생극 작용을 추가 검토한 뒤 판단해야 합니다."};
 }
 function escapeHTML(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function show(id,html){$(id).innerHTML=html;}
@@ -393,7 +379,7 @@ function renderBasic(obj){
  show("strengthReport",s.error?s.error:`<p>일간: <b>${s.stem} (${s.day})</b> · 강약 참고: <b>${s.label}</b></p><p>월령 오행: <b>${s.seasonElement}</b> · 계절 보정 생조 세력 ${s.support.toFixed(2)} / 기타 세력 ${s.other.toFixed(2)} · 참고 비율 ${(s.ratio*100).toFixed(1)}%</p><p>원분포: ${Object.entries(s.c).map(([k,v])=>k+" "+v.toFixed(2)).join(" · ")}</p><p>월령 보정계수: ${Object.entries(s.seasonalFactors).map(([k,v])=>k+" "+v.toFixed(1)).join(" · ")}</p><p class="muted">오행의 단순 개수 대신 월령의 왕상휴수사 관계를 참고해 계절 가중치를 적용한 보조 지표입니다. 지장간의 실제 세력, 통근의 깊이, 투출과 합화, 격국의 성패를 모두 계산한 정통 신강신약 판정은 아니며 계수와 경계값은 참고용입니다.</p>`);
  show("climateReport",c.error?c.error:`<p class="lead">${c.season}의 계절 기운을 바탕으로 ${c.t}, ${c.h}의 경향입니다.</p><div class="explain"><b>한난 판단</b><p>${c.tempBasis}</p><p>${c.tempMeaning}</p><p class="basis">보조값 ${c.temp.toFixed(2)}</p></div><div class="explain"><b>조습 판단</b><p>${c.moistBasis}</p><p>${c.moistMeaning}</p><p class="basis">보조값 ${c.moist.toFixed(2)}</p></div>${climateInterpretation(c,u)}<p><b>월지 지장간:</b> ${c.monthQi.map(x=>x.stem+"("+x.role+")").join(" · ")}</p><p><b>화·수 투출:</b> ${c.exposed.join(" · ")||"확인되지 않음"}</p><p><b>화·수 통근:</b> ${c.climateRoots.join(" · ")||"확인되지 않음"}</p><p><b>조후용신 후보:</b> ${u.climateCandidates.map(x=>x.element+" — "+x.reason).join(" / ")||"계절 지표만으로 특정하기 어려움"}</p><p class="muted">조후용신은 계절뿐 아니라 일간과 전체 원국의 균형을 함께 판단합니다.</p>`);
  const final=finalizeYongshin(obj);
- show("usefulReport",u.error?u.error:`<h3>최종 용신 판정</h3><div class="notice"><p><b>운결 통합 판정: ${final.finalYongshin} — ${final.confidence}</b></p><p>격국·월령, 억부, 조후, 통관을 함께 비교해 가장 높은 점수의 오행 하나를 대표 용신으로 표시합니다.</p><p><b>판정 근거:</b> ${final.reasons.join(" · ")||"각 기준의 점수가 비슷해 잠정적으로 선택했습니다."}</p><p><b>차순위:</b> ${final.ranked.slice(1,3).map(x=>x.element+"("+x.score+")").join(" · ")}</p></div><h3>각 용신 체계별 검토</h3><p><b>격국·월령:</b> ${u.pattern.candidate} / 월령 본기 십성 ${u.pattern.main?.god||"자료 없음"} ${u.pattern.main?.exposed?"(투출)":"(미투출)"}</p><p><b>억부용신 후보:</b> ${u.suppression.join(" · ")||"강약이 중화 범위여서 특정 후보를 두지 않음"} — ${u.supportSide}라는 보조 강약 지표에서 추린 후보입니다.</p><p><b>조후용신 후보:</b> ${u.climateCandidates.map(x=>x.element+"("+x.reason+")").join(" · ")||"뚜렷한 조후 후보 없음"}</p><p><b>통관용신 검토:</b> ${u.bridge.map(x=>x.conflict+" → "+x.element+(x.present?"(존재)":"(미약)")).join(" · ")||"뚜렷한 상극 연결 후보 없음"}</p><h3>희신 후보와 기신 검토</h3><p><b>희신 참고 후보:</b> ${final.favorable.join(" · ")||"추가 검토 필요"} · <b>상대적 주의 후보(기신 확정 아님):</b> ${final.unfavorable.join(" · ")||"뚜렷한 후보 없음"}</p><p><b>원국에 없는 오행:</b> ${u.missing.join(" · ")||"없음"} (부족하다는 이유만으로 용신이 되지는 않습니다.)</p><p class="muted">${final.finalNote}</p>`);
+ show("usefulReport",u.error?u.error:`<h3>최종 용신 후보 판정</h3><div class="notice"><p><b>운결 대표 용신 후보: ${final.finalYongshin} — ${final.confidence}</b></p><p>격국·월령, 억부, 조후, 통관의 참고 근거를 점수화해 대표 후보를 제시합니다. 전통 명리의 단일 정답을 확정하는 계산은 아닙니다.</p><p><b>대표 후보 근거:</b> ${final.reasons.join(" · ")||"뚜렷한 근거가 부족합니다."}</p><p><b>보조 검토 후보:</b> ${final.secondaryCandidates.map(x=>x.element+"("+x.score+")").join(" · ")||"뚜렷한 보조 후보 없음"}</p></div><h3>각 용신 체계별 검토</h3><p><b>격국·월령:</b> ${u.pattern.candidate} / 월령 본기 십성 ${u.pattern.main?.god||"자료 없음"} ${u.pattern.main?.exposed?"(투출)":"(미투출)"}</p><p><b>억부용신 후보:</b> ${u.suppression.join(" · ")||"강약이 중화 범위여서 특정 후보를 두지 않음"} — ${u.supportSide}라는 보조 강약 지표에서 추린 후보입니다.</p><p><b>조후용신 후보:</b> ${u.climateCandidates.map(x=>x.element+"("+x.reason+")").join(" · ")||"뚜렷한 조후 후보 없음"}</p><p><b>통관용신 검토:</b> ${u.bridge.map(x=>x.conflict+" → "+x.element+(x.present?"(존재)":"(미약)")).join(" · ")||"뚜렷한 상극 연결 후보 없음"}</p><h3>오행별 점수와 근거</h3><table><thead><tr><th>오행</th><th>참고 점수</th><th>반영 근거</th></tr></thead><tbody>${final.elementEvidence.map(x=>`<tr><td>${x.element}</td><td>${x.score.toFixed(2)}</td><td>${x.reasons.join(" · ")||"반영 근거 없음"}</td></tr>`).join("")}</tbody></table><h3>희신·기신 판정</h3><p><b>희신:</b> 판정 보류 · <b>기신:</b> 판정 보류</p><p>대표 용신 후보가 정해졌다고 희신과 기신이 자동으로 정해지는 것은 아닙니다. 각 오행이 원국에서 실제로 생조·설기·극제하는 방향, 통근·투출, 합충·회국, 격국의 성패와 대운에서의 작용을 따로 확인해야 합니다.</p><p><b>원국에 없는 오행:</b> ${u.missing.join(" · ")||"없음"} (부족하다는 이유만으로 용신이 되지는 않습니다.)</p><p class="muted">${final.finalNote}</p>);
 }
 function renderLuck(result){
  const l=result?.luckPillars;if(!l){show("luckReport","엔진에서 대운 자료를 제공하지 않았습니다.");return;}
